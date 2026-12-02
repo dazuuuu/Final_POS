@@ -8,12 +8,49 @@ $tenant = (new Models\TenantModel($pdo))->find(TenantContext::tenantId());
 $currency = $tenant['currency'] ?? 'KES';
 $money = fn($v) => $currency . ' ' . number_format((float) $v, 0);
 
+$tid = (int) TenantContext::tenantId();
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'expense') {
     $res = $F->recordExpense($_POST);
     $_SESSION['flash'][$res['ok'] ? 'success' : 'error'] = $res['ok'] ? 'Expense recorded.' : ($res['error'] ?? 'Could not record expense.');
     header('Location: ' . public_url('super/finances/'));
     exit;
 }
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'target' && TenantContext::role() === 'tenant_owner') {
+    $F->setMonthlyTarget($tid, (float) ($_POST['target'] ?? 0));
+    header('Location: ' . public_url('super/finances/'));
+    exit;
+}
+
+$month = preg_match('/^\d{4}-\d{2}$/', $_GET['month'] ?? '') ? $_GET['month'] : date('Y-m');
+$mFrom = $month . '-01';
+$mTo = date('Y-m-d', strtotime($month . '-01 +1 month -1 day'));
+$fv = $F->financeView($tid, $mFrom, $mTo);
+$target = $F->monthlyTarget($tid);
+$fvRevenue = (float) $fv['totals']['revenue'];
+$fvProfit = (float) array_sum(array_map(fn($p) => (float) $p['revenue'] - (float) $p['cost'], $fv['by_product']));
+$fvAchievement = $target > 0 ? round($fvRevenue / $target * 100, 1) : 0;
+$fvAvg = (int) $fv['totals']['orders'] > 0 ? $fvRevenue / (int) $fv['totals']['orders'] : 0;
+
+$M = [
+    'title' => ($tenant['name'] ?? 'Shop') . ' — Finance View',
+    'subtitle' => 'Performance · Growth · Insights',
+    'period_label' => date('M Y', strtotime($mFrom)),
+    'currency' => $currency,
+    'kpis' => [
+        ['Total target', $target, '', true],
+        ['Total profit', $fvProfit, $target > 0 ? $fvAchievement . '% of target' : '', true],
+        ['Total orders', (int) $fv['totals']['orders'], '', false],
+        ['Achievement %', $fvAchievement, $target > 0 ? 'of target' : 'set a target below', false],
+        ['Quantity sold', $fv['quantity'], '', false],
+        ['Average sale', round($fvAvg), '', true],
+    ],
+    'bars1' => ['label' => 'Category-wise sales', 'rows' => array_map(fn($c) => [$c['name'], (float) $c['revenue']], $fv['by_category'])],
+    'bars2' => ['label' => 'Product-wise sales', 'rows' => array_map(fn($p) => [$p['name'], (float) $p['revenue']], $fv['by_product'])],
+    'donut' => ['label' => 'Profit by product', 'rows' => array_map(fn($p) => [$p['name'], max(0, (float) $p['revenue'] - (float) $p['cost'])], array_filter($fv['by_product'], fn($p) => (float) $p['revenue'] - (float) $p['cost'] > 0))],
+    'grouped' => ['label' => 'Staff-wise performance', 'rows' => array_map(fn($s) => [$s['name'], (float) $s['revenue'], round((float) $s['revenue'] * 0.2)], $fv['by_staff'])],
+    'vs_target' => ['total' => $fvRevenue, 'target' => $target],
+    'list' => ['label' => 'Top products', 'rows' => array_map(fn($p) => [$p['name'], (float) $p['revenue'], 'fa-box'], array_slice($fv['by_product'], 0, 6))],
+];
 
 $summary = $F->summary();
 $supplierBalances = $F->supplierBalances();
@@ -22,6 +59,23 @@ $expenses = $F->expenses();
 $page_title = 'Finances';
 ob_start();
 ?>
+<div class="card border-0 shadow-sm mb-3" style="border-radius:14px;"><div class="card-body p-3">
+  <div class="row g-3">
+    <form class="col-auto d-flex gap-2 align-items-end" method="get">
+      <div><label class="form-label small mb-1">Month</label><input type="month" name="month" value="<?php echo htmlspecialchars($month); ?>" class="form-control form-control-sm"></div>
+      <button class="btn btn-sm btn-primary">Show</button>
+    </form>
+    <?php if (TenantContext::role() === 'tenant_owner'): ?>
+    <form method="post" class="col-auto d-flex gap-2 align-items-end ms-auto">
+      <input type="hidden" name="action" value="target">
+      <div><label class="form-label small mb-1">Monthly sales target (<?php echo htmlspecialchars($currency); ?>)</label><input type="number" name="target" step="1" value="<?php echo (int) $target; ?>" class="form-control form-control-sm" style="width:150px"></div>
+      <button class="btn btn-sm btn-outline-primary">Save target</button>
+    </form>
+    <?php endif; ?>
+  </div>
+</div></div>
+<?php include __DIR__ . '/../../components/mis_dashboard.php'; ?>
+
 <div class="row g-3 mb-4">
   <?php foreach (array_merge([
       ['Liquid money', $summary['liquid'], 'fa-wallet', '#eff6ff', '#2563eb'],

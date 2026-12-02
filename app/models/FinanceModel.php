@@ -185,6 +185,68 @@ class FinanceModel extends Model
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
         $this->ensureColumn('finance_expenses', 'description', "ALTER TABLE finance_expenses ADD COLUMN description TEXT NULL AFTER notes");
         $this->ensureColumn('finance_expenses', 'receipt_path', "ALTER TABLE finance_expenses ADD COLUMN receipt_path VARCHAR(255) NULL AFTER description");
+        $this->ensureColumn('tenants', 'monthly_sales_target', "ALTER TABLE tenants ADD COLUMN monthly_sales_target DECIMAL(12,2) NOT NULL DEFAULT 0");
+    }
+
+    public function monthlyTarget(int $tid): float
+    {
+        $st = $this->db->prepare('SELECT monthly_sales_target FROM tenants WHERE id = ?');
+        $st->execute([$tid]);
+        return (float) ($st->fetchColumn() ?: 0);
+    }
+
+    public function setMonthlyTarget(int $tid, float $target): void
+    {
+        $this->db->prepare('UPDATE tenants SET monthly_sales_target = ? WHERE id = ?')->execute([max(0, $target), $tid]);
+    }
+
+    /** Finance View breakdowns for a month: by category, by product, by staff, totals. */
+    public function financeView(int $tid, string $from, string $to): array
+    {
+        $range = [$tid, $from . ' 00:00:00', $to . ' 23:59:59'];
+        $byCategory = $this->db->prepare(
+            "SELECT COALESCE(c.name, 'Uncategorised') name, SUM(oi.line_total) revenue
+               FROM order_items oi JOIN orders o ON o.id = oi.order_id
+               LEFT JOIN products p ON p.id = oi.product_id LEFT JOIN categories c ON c.id = p.category_id
+              WHERE o.tenant_id = ? AND o.status = 'paid' AND o.paid_at BETWEEN ? AND ?
+              GROUP BY name ORDER BY revenue DESC LIMIT 6"
+        );
+        $byCategory->execute($range);
+
+        $byProduct = $this->db->prepare(
+            "SELECT oi.product_name name, SUM(oi.quantity) qty, SUM(oi.line_total) revenue,
+                    SUM(oi.quantity * COALESCE(p.buying_price, 0)) cost
+               FROM order_items oi JOIN orders o ON o.id = oi.order_id LEFT JOIN products p ON p.id = oi.product_id
+              WHERE o.tenant_id = ? AND o.status = 'paid' AND o.paid_at BETWEEN ? AND ?
+              GROUP BY oi.product_name ORDER BY revenue DESC LIMIT 6"
+        );
+        $byProduct->execute($range);
+
+        $byStaff = $this->db->prepare(
+            "SELECT COALESCE(u.username, 'Unknown') name, COUNT(DISTINCT o.id) jobs, SUM(o.total) revenue
+               FROM orders o LEFT JOIN users u ON u.id = o.paid_by
+              WHERE o.tenant_id = ? AND o.status = 'paid' AND o.paid_at BETWEEN ? AND ?
+              GROUP BY name ORDER BY revenue DESC LIMIT 6"
+        );
+        $byStaff->execute($range);
+
+        $totals = $this->db->prepare(
+            "SELECT COUNT(*) orders, COALESCE(SUM(total),0) revenue FROM orders WHERE tenant_id = ? AND status = 'paid' AND paid_at BETWEEN ? AND ?"
+        );
+        $totals->execute($range);
+        $qty = $this->db->prepare(
+            "SELECT COALESCE(SUM(oi.quantity),0) FROM order_items oi JOIN orders o ON o.id = oi.order_id
+              WHERE o.tenant_id = ? AND o.status = 'paid' AND o.paid_at BETWEEN ? AND ?"
+        );
+        $qty->execute($range);
+
+        return [
+            'by_category' => $byCategory->fetchAll(),
+            'by_product' => $byProduct->fetchAll(),
+            'by_staff' => $byStaff->fetchAll(),
+            'totals' => $totals->fetch() ?: ['orders' => 0, 'revenue' => 0],
+            'quantity' => (float) $qty->fetchColumn(),
+        ];
     }
 
     private function ensureColumn(string $table, string $column, string $sql): void

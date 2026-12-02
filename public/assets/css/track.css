@@ -42,6 +42,8 @@ body {
 .tk-brand img { width: 30px; height: 30px; object-fit: contain; background: #fff; border-radius: 3px; padding: 2px; flex-shrink: 0; }
 .tk-brand span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tk-bar { flex: 1; display: flex; align-items: center; justify-content: space-between; padding: 0 18px; min-width: 0; }
+.tk-right { min-width: 0; }
+.tk-right > a[href*="logout"] { flex-shrink: 0; }
 .tk-toggle { width: 30px; height: 30px; border: 0; border-radius: 50%; background: #e9ecef; color: #6c757d; display: inline-flex; align-items: center; justify-content: center; font-size: .8rem; cursor: pointer; }
 .tk-toggle:hover { background: #dee2e6; }
 .tk-right { display: flex; align-items: center; gap: 22px; color: #555; font-size: .85rem; }
@@ -136,9 +138,12 @@ a { color: var(--tk-green-dark); }
 }
 @media (max-width: 576px) {
   .tk-bar { padding: 0 10px; }
-  .tk-right { gap: 14px; }
+  .tk-right { gap: 10px; }
   .tk-user span { display: none; }
-  .tk-brand { font-size: .95rem; padding: 0 12px; }
+  .tk-brand { font-size: .95rem; padding: 0 10px; max-width: 42vw; }
+  #dzInstall span { display: none; }
+  #dzInstall { padding: .25rem .5rem !important; }
+  .tk-right > a[href*="logout"] { flex-shrink: 0; margin-left: auto; }
   .t-main { padding: calc(var(--tk-header-h) + 10px) 10px 20px !important; }
   .tk-pagehead { margin-bottom: 12px; }
   .tk-pagehead h1 { font-size: 1.3rem; }
@@ -153,7 +158,8 @@ a { color: var(--tk-green-dark); }
 .tk-shopswitch .btn { border-radius: 16px; font-size: .78rem; font-weight: 600; max-width: 220px; display: inline-flex; align-items: center; }
 .tk-shopswitch .btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tk-shopswitch .dropdown-item.active { background: var(--tk-green); }
-@media (max-width: 576px) { .tk-shopswitch .btn { max-width: 130px; min-height: 32px; padding: 4px 10px; } }
+@media (max-width: 576px) { .tk-shopswitch .btn { max-width: 90px; min-height: 32px; padding: 4px 8px; } }
+@media (max-width: 400px) { .tk-shopswitch .btn span { display: none; } .tk-shopswitch .btn { max-width: none; padding: 6px; } }
 
 /* ---------- "You are managing <shop>" bar (owner inside a branch shop) ---------- */
 .t-shopbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; background: #fff7e6; border: 1px solid #fde3a7; color: #7a4b00; border-radius: 8px; padding: 8px 12px; margin-bottom: 14px; font-size: .85rem; }

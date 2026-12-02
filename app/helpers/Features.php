@@ -109,6 +109,7 @@ class Features
         '/super/day/', // opening & closing sales: every package, everyone
         '/super/timezone/', // one-time (and later, on-demand) time zone picker: every package, everyone
         '/super/account-backup.php', '/staff/account-backup.php', // the 2-hourly safety backup download: every package, everyone
+        '/super/backup-files.php', '/staff/account-backup-list.php', // Settings → Backup: every package, everyone
         '/super/whatsapp/', '/staff/whatsapp/', // each person's own WhatsApp number for sending receipts
         '/super/settings/addons.php', // add-ons (e.g. the shop for a Services account)
     ];

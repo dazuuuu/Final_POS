@@ -1,14 +1,18 @@
 <?php
-// app/helpers/StaffDay.php — staff work one calendar day at a time.
-// At 12:00 am (the account's own midnight) a staff member still signed in — clocked out or not —
-// is clocked out by the system and signed out; tomorrow they clock in again on the staff terminal
-// before they can log in. Owners and admins are not affected.
+// app/helpers/StaffDay.php — staff work one business day at a time.
+// At the account's own day-rollover moment (DaySales's "Opening & closing
+// sales" time — midnight by default, or whatever the owner set, e.g. 7am to
+// run round the clock) a staff member still signed in — clocked out or not —
+// is clocked out by the system and signed out; next business day they clock
+// in again on the staff terminal before they can log in. Owners and admins
+// are not affected.
 class StaffDay
 {
     public static function enforce(): void
     {
         if (empty($_SESSION['logged_in']) || ($_SESSION['role'] ?? '') !== 'staff') { return; }
-        $today = date('Y-m-d');
+        $tid = (int) ($_SESSION['tenant_id'] ?? 0);
+        $today = $tid ? self::businessDate($tid) : date('Y-m-d');
         if (!isset($_SESSION['staff_day'])) { $_SESSION['staff_day'] = $today; return; }
         if ($_SESSION['staff_day'] === $today) { return; }
 
@@ -34,5 +38,20 @@ class StaffDay
         $dest = $slug ? rtrim((string) BASE_URL, '/') . '/' . $slug . '/' : public_url('terminal/');
         header('Location: ' . $dest . '?newday=1');
         exit;
+    }
+
+    /** "Today" per the account's own opening time — e.g. still yesterday's business day at 2am if it runs 7am-7am. */
+    private static function businessDate(int $tenantId): string
+    {
+        try {
+            $hour = (int) substr(\DaySales::hours($tenantId)['open'] ?? '00:00', 0, 2);
+        } catch (\Throwable $e) {
+            return date('Y-m-d');
+        }
+        if ($hour <= 0) { return date('Y-m-d'); }
+        $now = new \DateTime();
+        $cutoff = (clone $now)->setTime($hour, 0, 0);
+        if ($now < $cutoff) { $cutoff->modify('-1 day'); }
+        return $cutoff->format('Y-m-d');
     }
 }

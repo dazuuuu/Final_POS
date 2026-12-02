@@ -80,6 +80,12 @@ $add("SELECT t.id, t.number, t.total, t.payment_method, t.paid_at, t.customer_na
     'ref' => 'SVC' . $r['id'], 'at' => $r['paid_at'], 'amount' => $r['total'], 'method' => $method($r['payment_method']),
     'what' => 'Service ' . $r['number'] . ($r['customer_name'] ? ' · ' . $r['customer_name'] : ''), 'by' => $r['username'],
     'receipt' => 'super/services/receipt.php?id=' . (int) $r['id']]);
+// Record Management: every operation recorded is money the company took in.
+$add("SELECT o.id, o.amount, o.payment_mode, o.created_at, o.service_name, CONCAT(e.first_name,' ',COALESCE(e.last_name,'')) emp, u.username
+        FROM rm_operations o JOIN rm_employees e ON e.id = o.employee_id LEFT JOIN users u ON u.id = o.created_by
+       WHERE o.account_id = ? AND o.created_at $when", [Features::accountId($tid), $range[1], $range[2]], 'in', fn($r) => [
+    'ref' => 'OPS' . $r['id'], 'at' => $r['created_at'], 'amount' => $r['amount'], 'method' => $method($r['payment_mode']),
+    'what' => $r['service_name'] . ' · ' . trim($r['emp']), 'by' => $r['username'], 'receipt' => null]);
 
 // ---- money out
 $add("SELECT e.id, e.title, e.category, e.amount, e.payment_method, e.expense_date, e.created_at, e.receipt_path, u.username
@@ -99,6 +105,17 @@ $add("SELECT p.id, p.amount, p.method, p.created_at, s.username AS staff, u.user
        WHERE p.account_id = ? AND p.created_at $when", [Features::accountId($tid), $range[1], $range[2]], 'out', fn($r) => [
     'ref' => 'COM' . $r['id'], 'at' => $r['created_at'], 'amount' => $r['amount'], 'method' => $method($r['method']),
     'what' => 'Commission paid · ' . $r['staff'], 'by' => $r['username'], 'receipt' => null]);
+// Record Management: payouts to employees, and expenses logged.
+$add("SELECT p.id, p.amount, p.method, p.created_at, CONCAT(e.first_name,' ',COALESCE(e.last_name,'')) emp
+        FROM rm_payments p JOIN rm_employees e ON e.id = p.employee_id
+       WHERE p.account_id = ? AND p.created_at $when", [Features::accountId($tid), $range[1], $range[2]], 'out', fn($r) => [
+    'ref' => 'RMP' . $r['id'], 'at' => $r['created_at'], 'amount' => $r['amount'], 'method' => $method($r['method']),
+    'what' => 'Pay employee · ' . trim($r['emp']), 'by' => null, 'receipt' => null]);
+$add("SELECT ex.id, ex.amount, ex.description, ex.created_at, c.name AS category
+        FROM rm_expenses ex JOIN rm_expense_categories c ON c.id = ex.category_id
+       WHERE ex.account_id = ? AND ex.created_at $when", [Features::accountId($tid), $range[1], $range[2]], 'out', fn($r) => [
+    'ref' => 'RME' . $r['id'], 'at' => $r['created_at'], 'amount' => $r['amount'], 'method' => 'Cash',
+    'what' => 'Expense · ' . $r['description'] . ' (' . $r['category'] . ')', 'by' => null, 'receipt' => null]);
 
 usort($rows, fn($a, $b) => strcmp($a['at'], $b['at']) ?: strcmp($a['ref'], $b['ref']));
 // Running balance over the period (oldest first), then newest on top like a statement.

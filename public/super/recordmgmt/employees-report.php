@@ -8,8 +8,11 @@ require_once __DIR__ . '/_common.php';
 rm_require($money || $canManage);
 
 $employees = $RM->employees(false);
-$from = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) ($_GET['from'] ?? '')) ? $_GET['from'] : date('Y-m-01');
-$to = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) ($_GET['to'] ?? '')) ? $_GET['to'] : date('Y-m-d');
+$fromDate = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) ($_GET['from'] ?? '')) ? $_GET['from'] : date('Y-m-01');
+$toDate = preg_match('/^\d{4}-\d{2}-\d{2}$/', (string) ($_GET['to'] ?? '')) ? $_GET['to'] : date('Y-m-d');
+// Same business-day boundaries as the Operations report, so the two always agree on a period's totals.
+$from = $RM->businessDayStart($fromDate);
+$to = $RM->businessDayStart($toDate);
 $empId = (int) ($_GET['employee_id'] ?? 0);
 $generate = ($_GET['action'] ?? '') === 'generate';
 
@@ -17,29 +20,28 @@ if ($generate) {
     $rows = $RM->employeeReport($empId ?: null, $from, $to);
     $one = $empId ? ($RM->employee($empId)) : null;
     $title = 'Employees report';
-    $subtitle = ($one ? rm_h(rm_name($one)) . ' — ' : 'All employees — ') . date('j M Y', strtotime($from)) . ' to ' . date('j M Y', strtotime($to));
+    $subtitle = ($one ? rm_h(rm_name($one)) . ' — ' : 'All employees — ') . date('j M Y', strtotime($fromDate)) . ' to ' . date('j M Y', strtotime($toDate));
 
     ob_start();
-    $totJobs = 0; $totRevenue = 0; $totCommission = 0; $totPaid = 0;
+    $totJobs = 0; $totRevenue = 0; $totCommission = 0; $totOwed = 0;
     ?>
     <table>
-      <thead><tr><th>Employee</th><th>Role</th><th>Jobs</th><th>Revenue</th><th>Commission</th><th>Paid (period)</th><th>Owed now</th></tr></thead>
+      <thead><tr><th>Employee</th><th>Role</th><th>Jobs</th><th>Revenue</th><th>Commission</th><th>Owed now</th></tr></thead>
       <tbody>
-      <?php foreach ($rows as $r): $totJobs += (int) $r['jobs']; $totRevenue += (float) $r['revenue']; $totCommission += (float) $r['commission']; $totPaid += (float) $r['paid']; ?>
+      <?php foreach ($rows as $r): $totJobs += (int) $r['jobs']; $totRevenue += (float) $r['revenue']; $totCommission += (float) $r['commission']; $totOwed += (float) $r['owed']; ?>
         <tr>
           <td><?php echo rm_h(rm_name($r)); ?></td>
           <td><?php echo rm_h($r['role']); ?></td>
           <td><?php echo (int) $r['jobs']; ?></td>
           <td><?php echo rm_money($r['revenue']); ?></td>
           <td><?php echo rm_money($r['commission']); ?></td>
-          <td><?php echo rm_money($r['paid']); ?></td>
           <td><?php echo rm_money($r['owed']); ?></td>
         </tr>
       <?php endforeach; ?>
-      <?php if (!$rows): ?><tr><td colspan="7" style="text-align:center;">No activity in this period.</td></tr><?php endif; ?>
+      <?php if (!$rows): ?><tr><td colspan="6" style="text-align:center;">No activity in this period.</td></tr><?php endif; ?>
       </tbody>
       <?php if (count($rows) > 1): ?>
-      <tfoot><tr><td colspan="2">Total</td><td><?php echo $totJobs; ?></td><td><?php echo rm_money($totRevenue); ?></td><td><?php echo rm_money($totCommission); ?></td><td><?php echo rm_money($totPaid); ?></td><td></td></tr></tfoot>
+      <tfoot><tr><td colspan="2">Total</td><td><?php echo $totJobs; ?></td><td><?php echo rm_money($totRevenue); ?></td><td><?php echo rm_money($totCommission); ?></td><td><?php echo rm_money($totOwed); ?></td></tr></tfoot>
       <?php endif; ?>
     </table>
     <?php

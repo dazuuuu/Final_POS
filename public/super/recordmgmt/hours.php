@@ -32,7 +32,7 @@ ob_start();
     <button class="btn btn-primary w-100">Save</button>
   </form>
   <?php if ($current !== 0): ?>
-    <div class="alert alert-light border mt-3 small mb-0">Right now, "today" runs from <?php echo sprintf('%02d:00', $current); ?> to <?php echo sprintf('%02d:00', $current); ?> the next day.</div>
+    <div class="alert alert-light border mt-3 small mb-0">Right now, "today" runs from <?php echo sprintf('%02d:00', $current); ?> to <?php echo sprintf('%02d:00', $current); ?> the next day. A daily operations report is emailed to you automatically at <?php echo sprintf('%02d:00', $current); ?>, once that day closes.</div>
   <?php endif; ?>
 </div></div>
 <?php

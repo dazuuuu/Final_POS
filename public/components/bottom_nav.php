@@ -13,14 +13,14 @@ $__activeGroup = PosMenu::activeGroup($__groups, $__activePath);
 
 // The two group tabs: the first available of each preference list.
 $__tabKeys = [];
-foreach ([['pinned', 'shop', 'restaurant', 'services', 'recordmgmt'], ['stock', 'restaurant', 'services', 'money', 'people']] as $__prefs) {
+foreach ([['pinned', 'shop', 'restaurant', 'services', 'rmfinance'], ['stock', 'restaurant', 'services', 'money', 'people']] as $__prefs) {
     foreach ($__prefs as $__k) {
         if (isset($__byKey[$__k]) && !in_array($__k, $__tabKeys, true)) { $__tabKeys[] = $__k; break; }
     }
 }
 // Centre action.
 $__fab = null;
-foreach (['New sale', 'New order', 'New client'] as $__want) { // wherever the owner arranged it
+foreach (['New sale', 'New order', 'New client', 'Operations'] as $__want) { // wherever the owner arranged it
     foreach ($__groups as $__g) {
         foreach ($__g['links'] as $__l) {
             if ($__l[0] === $__want) { $__fab = $__l; break 3; }
@@ -38,7 +38,7 @@ $__drawerOn = !in_array($__activeGroup, array_merge(['home'], $__tabKeys), true)
   <?php endforeach; ?>
   <?php if ($__fab): ?>
     <a class="bn-fab<?php echo $__activePath === $__fab[2] ? ' on' : ''; ?>" href="<?php echo public_url($__fab[2]); ?>" aria-label="<?php echo htmlspecialchars($__fab[0]); ?>">
-      <span class="bn-fab-btn"><i class="fas fa-plus"></i></span><span class="bn-fab-lbl"><?php echo $__fab[0] === 'New sale' ? 'Sell' : htmlspecialchars(ucfirst(substr($__fab[0], 4))); ?></span>
+      <span class="bn-fab-btn"><i class="fas fa-plus"></i></span><span class="bn-fab-lbl"><?php echo $__fab[0] === 'New sale' ? 'Sell' : ($__fab[0] === 'Operations' ? 'Record' : htmlspecialchars(ucfirst(substr($__fab[0], 4)))); ?></span>
     </a>
   <?php endif; ?>
   <?php foreach (array_slice($__tabKeys, 1) as $__k): $__g = $__byKey[$__k]; ?>

@@ -52,6 +52,12 @@ class Telemetry
         $status = (int) (http_response_code() ?: 200);
         $isError = self::$error !== null || $status >= 500;
         $ms = (int) round((microtime(true) - self::$t0) * 1000);
+        // The visitor's connection is done here — everything below (one INSERT,
+        // occasional clean-up) runs after the response is already on its way,
+        // instead of holding every single page load open for it.
+        if (function_exists('fastcgi_finish_request')) {
+            @fastcgi_finish_request();
+        }
         $cpu = 0;
         if (self::$ru && ($ru = getrusage())) {
             $tot = fn($r) => ($r['ru_utime.tv_sec'] + $r['ru_stime.tv_sec']) * 1000 + ($r['ru_utime.tv_usec'] + $r['ru_stime.tv_usec']) / 1000;

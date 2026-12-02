@@ -71,7 +71,7 @@ $shopName = $__tenant['name'] ?? 'My Shop';
         }
     </style>
     <link href="https://fonts.googleapis.com/css2?family=Open+Sans:wght@400;600;700&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="<?php echo public_url('assets/css/track.css'); ?>?v=3">
+    <link rel="stylesheet" href="<?php echo public_url('assets/css/track.css'); ?>?v=4">
     <?php echo ShopTheme::style(TenantContext::tenantId()); // the account's own colours (Settings → Shop details) ?>
     <?php echo $extra_css ?? ''; ?>
 </head>
@@ -111,8 +111,6 @@ $shopName = $__tenant['name'] ?? 'My Shop';
 </div>
 <?php include __DIR__ . '/../../components/bottom_nav.php'; ?>
 <?php include __DIR__ . '/../../components/alert_popup.php'; ?>
-<?php include __DIR__ . '/../../components/backup_popup.php'; ?>
-<?php include __DIR__ . '/../../components/backup_tour.php'; ?>
 <?php include __DIR__ . '/../../components/receipt_popup.php'; ?>
 <?php include __DIR__ . '/../../components/day_greet.php'; ?>
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.1.3/dist/js/bootstrap.bundle.min.js"></script>

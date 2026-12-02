@@ -6,7 +6,14 @@ require_once __DIR__ . '/../../app/app.php';
 PageGuard::auth();
 
 $accountId = Features::accountId((int) TenantContext::tenantId());
-$backup = AccountBackup::latestFor($accountId);
+$wantId = (int) ($_GET['id'] ?? 0);
+if ($wantId) {
+    $st = Database::pdo()->prepare('SELECT * FROM account_backups WHERE id = ? AND account_id = ?');
+    $st->execute([$wantId, $accountId]);
+    $backup = $st->fetch(PDO::FETCH_ASSOC) ?: null;
+} else {
+    $backup = AccountBackup::latestFor($accountId);
+}
 if (!$backup) {
     http_response_code(404);
     exit('No backup has been generated yet — check back in a little while.');

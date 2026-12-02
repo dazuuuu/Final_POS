@@ -141,6 +141,38 @@ class RecordMgmtModel
             account_id INT NOT NULL PRIMARY KEY,
             day_start_hour TINYINT NOT NULL DEFAULT 0
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+        if (!(int) $db->query("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'rm_settings' AND column_name = 'monthly_target'")->fetchColumn()) {
+            $db->exec('ALTER TABLE rm_settings ADD COLUMN monthly_target DECIMAL(12,2) NOT NULL DEFAULT 0');
+        }
+        if (!(int) $db->query("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'rm_settings' AND column_name = 'last_report_sent'")->fetchColumn()) {
+            $db->exec('ALTER TABLE rm_settings ADD COLUMN last_report_sent DATE NULL');
+        }
+        $db->exec("CREATE TABLE IF NOT EXISTS rm_advances (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            account_id INT NOT NULL,
+            borrower_type ENUM('employee','admin','cashier') NOT NULL DEFAULT 'employee',
+            employee_id INT NULL,
+            user_id INT NULL,
+            borrower_name VARCHAR(160) NOT NULL,
+            amount DECIMAL(12,2) NOT NULL,
+            balance DECIMAL(12,2) NOT NULL,
+            reason VARCHAR(255) NULL,
+            expense_id INT NULL,
+            created_by INT NULL,
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            KEY idx_rm_adv_account (account_id, balance)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+        $db->exec("CREATE TABLE IF NOT EXISTS rm_advance_payments (
+            id INT AUTO_INCREMENT PRIMARY KEY,
+            advance_id INT NOT NULL,
+            amount DECIMAL(12,2) NOT NULL,
+            method VARCHAR(10) NOT NULL DEFAULT 'cash',
+            expense_id INT NULL,
+            created_by INT NULL,
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            KEY idx_rm_advpay (advance_id)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+        try { $db->exec("ALTER TABLE rm_advances MODIFY borrower_type ENUM('employee','admin','cashier') NOT NULL DEFAULT 'employee'"); } catch (\Throwable $e) {}
         $done = true;
     }
 
@@ -153,20 +185,76 @@ class RecordMgmtModel
      * The business day's start hour (0-23). Default 0 = midnight-to-midnight
      * (unchanged behaviour). An owner running round the clock sets this to,
      * say, 7 so "today" always means 7am to 7am, never resetting at midnight.
+     *
+     * This reads the account's own "Opening & closing sales" time
+     * (tenants.day_open) — the one shared setting every package already has —
+     * rather than a separate Record-Management-only field, so there's only
+     * ever one place that controls what "today" means for this account.
      */
     public function dayStartHour(): int
     {
-        $st = $this->db->prepare('SELECT day_start_hour FROM rm_settings WHERE account_id = ?');
-        $st->execute([$this->account()]);
-        $h = $st->fetchColumn();
-        return $h !== false ? max(0, min(23, (int) $h)) : 0;
+        $tid = (int) \TenantContext::tenantId();
+        $open = \DaySales::hours($tid)['open'] ?? '00:00';
+        return max(0, min(23, (int) substr($open, 0, 2)));
     }
 
     public function setDayStartHour(int $hour): void
     {
         $hour = max(0, min(23, $hour));
-        $this->db->prepare('INSERT INTO rm_settings (account_id, day_start_hour) VALUES (?, ?) ON DUPLICATE KEY UPDATE day_start_hour = VALUES(day_start_hour)')
-            ->execute([$this->account(), $hour]);
+        $hhmm = sprintf('%02d:00', $hour);
+        // Open and close both set to the same hour = a full 24-hour cycle,
+        // never resetting at midnight — exactly the round-the-clock case.
+        \DaySales::setHours((int) \TenantContext::tenantId(), $hhmm, $hhmm);
+    }
+
+    public function monthlyTarget(): float
+    {
+        $st = $this->db->prepare('SELECT monthly_target FROM rm_settings WHERE account_id = ?');
+        $st->execute([$this->account()]);
+        return (float) ($st->fetchColumn() ?: 0);
+    }
+
+    public function setMonthlyTarget(float $target): void
+    {
+        $this->db->prepare('INSERT INTO rm_settings (account_id, monthly_target) VALUES (?, ?) ON DUPLICATE KEY UPDATE monthly_target = VALUES(monthly_target)')
+            ->execute([$this->account(), max(0, $target)]);
+    }
+
+    /** Revenue, product cost and commission per employee for a period — the Finance View's breakdowns. */
+    public function financeByEmployee(string $from, string $to): array
+    {
+        $st = $this->db->prepare(
+            "SELECT CONCAT(e.first_name, ' ', COALESCE(e.last_name,'')) name, COUNT(o.id) jobs,
+                    COALESCE(SUM(o.amount),0) revenue, COALESCE(SUM(o.commission),0) commission
+               FROM rm_employees e LEFT JOIN rm_operations o ON o.employee_id = e.id AND o.created_at >= ? AND o.created_at < ? + INTERVAL 1 DAY
+              WHERE e.account_id = ? GROUP BY e.id HAVING jobs > 0 ORDER BY revenue DESC LIMIT 6"
+        );
+        $st->execute([$from, $to, $this->account()]);
+        return $st->fetchAll();
+    }
+
+    /** Revenue per service for a period. */
+    public function financeByService(string $from, string $to): array
+    {
+        $st = $this->db->prepare(
+            "SELECT service_name name, COUNT(*) jobs, COALESCE(SUM(amount),0) revenue
+               FROM rm_operations WHERE account_id = ? AND created_at >= ? AND created_at < ? + INTERVAL 1 DAY
+              GROUP BY service_name ORDER BY revenue DESC LIMIT 6"
+        );
+        $st->execute([$this->account(), $from, $to]);
+        return $st->fetchAll();
+    }
+
+    /** Total product cost (quantity used) for a period — the Finance View's "quantity" KPI. */
+    public function productUnitsUsed(string $from, string $to): float
+    {
+        $st = $this->db->prepare(
+            "SELECT COALESCE(SUM(op.quantity),0) FROM rm_operation_products op
+               JOIN rm_operations o ON o.id = op.operation_id
+              WHERE o.account_id = ? AND o.created_at >= ? AND o.created_at < ? + INTERVAL 1 DAY"
+        );
+        $st->execute([$this->account(), $from, $to]);
+        return (float) $st->fetchColumn();
     }
 
     /**
@@ -514,6 +602,121 @@ class RecordMgmtModel
         return ['ok' => true];
     }
 
+    /** The one shared "Staff advances / loans" expense category — created once per account. */
+    private function advanceCategoryId(): int
+    {
+        $acc = $this->account();
+        $st = $this->db->prepare('SELECT id FROM rm_expense_categories WHERE account_id = ? AND name = ?');
+        $st->execute([$acc, 'Staff advances / loans']);
+        $id = (int) $st->fetchColumn();
+        if ($id) { return $id; }
+        $this->db->prepare('INSERT IGNORE INTO rm_expense_categories (account_id, name) VALUES (?, ?)')->execute([$acc, 'Staff advances / loans']);
+        $st->execute([$acc, 'Staff advances / loans']);
+        return (int) $st->fetchColumn();
+    }
+
+    /** Give an employee (or an admin/owner) an advance/loan — shows under Expenses straight away. */
+    public function giveAdvance(string $borrowerType, ?int $employeeId, ?int $userId, string $borrowerName, float $amount, string $reason): array
+    {
+        $amount = round($amount, 2);
+        if ($amount <= 0) { return ['ok' => false, 'error' => 'Enter a valid amount.']; }
+        $this->db->beginTransaction();
+        try {
+            $catId = $this->advanceCategoryId();
+            $this->db->prepare('INSERT INTO rm_expenses (account_id, category_id, description, amount, created_by) VALUES (?,?,?,?,?)')
+                ->execute([$this->account(), $catId, 'Advance/loan · ' . $borrowerName . ($reason !== '' ? ' — ' . $reason : ''), $amount, \TenantContext::userId()]);
+            $expenseId = (int) $this->db->lastInsertId();
+            $this->db->prepare('INSERT INTO rm_advances (account_id, borrower_type, employee_id, user_id, borrower_name, amount, balance, reason, expense_id, created_by)
+                VALUES (?,?,?,?,?,?,?,?,?,?)')
+                ->execute([$this->account(), $borrowerType, $employeeId, $userId, $borrowerName, $amount, $amount, $reason !== '' ? $reason : null, $expenseId, \TenantContext::userId()]);
+            $this->db->commit();
+            return ['ok' => true];
+        } catch (\Throwable $e) {
+            $this->db->rollBack();
+            return ['ok' => false, 'error' => 'Could not record that advance.'];
+        }
+    }
+
+    /** All advances for this account, with how much is still outstanding. */
+    public function advances(bool $onlyOutstanding = false): array
+    {
+        $sql = 'SELECT * FROM rm_advances WHERE account_id = ?' . ($onlyOutstanding ? ' AND balance > 0' : '') . ' ORDER BY created_at DESC';
+        $st = $this->db->prepare($sql);
+        $st->execute([$this->account()]);
+        return $st->fetchAll();
+    }
+
+    public function advance(int $id): ?array
+    {
+        $st = $this->db->prepare('SELECT * FROM rm_advances WHERE id = ? AND account_id = ?');
+        $st->execute([$id, $this->account()]);
+        return $st->fetch() ?: null;
+    }
+
+    public function advancePayments(int $advanceId): array
+    {
+        $st = $this->db->prepare('SELECT * FROM rm_advance_payments WHERE advance_id = ? ORDER BY created_at DESC');
+        $st->execute([$advanceId]);
+        return $st->fetchAll();
+    }
+
+    /**
+     * Repay an advance (partial or full). Recorded as a NEGATIVE expense
+     * under the same "Staff advances" category, so a repayment reduces net
+     * expenses straight away — i.e. clears from expenses and back into profit —
+     * rather than waiting for the whole loan to be settled.
+     */
+    public function repayAdvance(int $advanceId, float $amount, string $method): array
+    {
+        $amount = round($amount, 2);
+        if ($amount <= 0) { return ['ok' => false, 'error' => 'Enter a valid amount.']; }
+        $this->db->beginTransaction();
+        try {
+            $st = $this->db->prepare('SELECT * FROM rm_advances WHERE id = ? AND account_id = ? FOR UPDATE');
+            $st->execute([$advanceId, $this->account()]);
+            $adv = $st->fetch();
+            if (!$adv) { $this->db->rollBack(); return ['ok' => false, 'error' => 'Advance not found.']; }
+            $amount = min($amount, (float) $adv['balance']);
+            if ($amount <= 0) { $this->db->rollBack(); return ['ok' => false, 'error' => 'This advance is already fully repaid.']; }
+            $catId = $this->advanceCategoryId();
+            $this->db->prepare('INSERT INTO rm_expenses (account_id, category_id, description, amount, created_by) VALUES (?,?,?,?,?)')
+                ->execute([$this->account(), $catId, 'Advance repayment · ' . $adv['borrower_name'], -$amount, \TenantContext::userId()]);
+            $expenseId = (int) $this->db->lastInsertId();
+            $this->db->prepare('INSERT INTO rm_advance_payments (advance_id, amount, method, expense_id, created_by) VALUES (?,?,?,?,?)')
+                ->execute([$advanceId, $amount, $method, $expenseId, \TenantContext::userId()]);
+            $this->db->prepare('UPDATE rm_advances SET balance = balance - ? WHERE id = ?')->execute([$amount, $advanceId]);
+            $this->db->commit();
+            return ['ok' => true];
+        } catch (\Throwable $e) {
+            $this->db->rollBack();
+            return ['ok' => false, 'error' => 'Could not record that repayment.'];
+        }
+    }
+
+    /** Owner-role logins on this account (owner + admins) — the "admin" option on the Wallet / Advance form. */
+    public function adminUsers(): array
+    {
+        $tid = (int) \TenantContext::tenantId();
+        $st = $this->db->prepare(
+            "SELECT u.id, u.username FROM users u JOIN roles r ON r.id = u.role_id
+              WHERE u.tenant_id = ? AND r.role_name = 'tenant_owner' ORDER BY u.username"
+        );
+        $st->execute([$tid]);
+        return $st->fetchAll();
+    }
+
+    /** Staff (cashier/supervisor PIN) logins on this account — the "cashier" option on the Wallet / Advance form. */
+    public function cashierUsers(): array
+    {
+        $tid = (int) \TenantContext::tenantId();
+        $st = $this->db->prepare(
+            "SELECT u.id, u.username FROM users u JOIN roles r ON r.id = u.role_id
+              WHERE u.tenant_id = ? AND r.role_name = 'staff' AND u.is_active = 1 ORDER BY u.username"
+        );
+        $st->execute([$tid]);
+        return $st->fetchAll();
+    }
+
     public function expenses(string $from, string $to): array
     {
         $st = $this->db->prepare('SELECT ex.*, c.name category_name FROM rm_expenses ex
@@ -624,6 +827,32 @@ class RecordMgmtModel
      * Deleting an operation reverses its commission from the employee's owed
      * balance; deleting a payment adds the amount back to what's owed.
      */
+    /** Owner/staff correction: adjust an already-recorded operation's amount (product cost stays as it was). */
+    public function editOperationAmount(int $opId, float $newAmount): array
+    {
+        if ($newAmount <= 0) return ['ok' => false, 'error' => 'Enter a valid amount.'];
+        $this->db->beginTransaction();
+        try {
+            $st = $this->db->prepare('SELECT * FROM rm_operations WHERE id = ? AND account_id = ? FOR UPDATE');
+            $st->execute([$opId, $this->account()]);
+            $op = $st->fetch();
+            if (!$op) { $this->db->rollBack(); return ['ok' => false, 'error' => 'Record not found.']; }
+            $newNet = max(0, round($newAmount - (float) $op['product_cost'], 2));
+            $newCommission = round($newNet / 2, 2);
+            $delta = round($newCommission - (float) $op['commission'], 2);
+            $this->db->prepare('UPDATE rm_operations SET amount = ?, net_amount = ?, commission = ? WHERE id = ?')
+                ->execute([round($newAmount, 2), $newNet, $newCommission, $opId]);
+            if ($delta != 0) {
+                $this->db->prepare('UPDATE rm_employees SET owed = owed + ? WHERE id = ?')->execute([$delta, $op['employee_id']]);
+            }
+            $this->db->commit();
+            return ['ok' => true];
+        } catch (\Throwable $e) {
+            $this->db->rollBack();
+            return ['ok' => false, 'error' => 'Could not save that change.'];
+        }
+    }
+
     public function deleteRecords(string $type, array $ids): array
     {
         $ids = array_values(array_unique(array_map('intval', $ids)));
@@ -781,7 +1010,7 @@ class RecordMgmtModel
             WHERE e.account_id = ?";
         $args = [$from, $to, $from, $to, $acc];
         if ($employeeId) { $sql .= ' AND e.id = ?'; $args[] = $employeeId; }
-        $sql .= ' GROUP BY e.id ORDER BY e.first_name, e.last_name';
+        $sql .= ' GROUP BY e.id ORDER BY commission DESC';
         $st = $this->db->prepare($sql);
         $st->execute($args);
         return $st->fetchAll();

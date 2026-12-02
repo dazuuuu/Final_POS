@@ -175,9 +175,15 @@ class PosMenu
                 ['Operations', 'fa-clipboard-list', 'super/recordmgmt/', $canOperate = $owner || $can(Capabilities::RM_OPERATIONS)],
                 ['Services', 'fa-list', 'super/recordmgmt/services.php', $owner || $can(Capabilities::RM_MANAGE)],
                 ['Products', 'fa-box', 'super/recordmgmt/products.php', $owner || $can(Capabilities::RM_MANAGE)],
+            ]];
+            $g[] = ['rmfinance', 'Finances', 'fa-sack-dollar', [
                 ['Commissions', 'fa-percent', 'super/recordmgmt/commissions.php', $money || $canOperate],
+                ['Finance View', 'fa-chart-pie', 'super/recordmgmt/finance-view.php', $money],
+                ['Operations report', 'fa-table-list', 'super/recordmgmt/operations-report.php', $money || $canOperate],
                 ['Pay employees', 'fa-hand-holding-dollar', 'super/recordmgmt/payments.php', $owner || $can(Capabilities::RM_PAYOUT)],
                 ['Expenses', 'fa-file-invoice-dollar', 'super/recordmgmt/expenses.php', $owner || $can(Capabilities::RM_EXPENSES)],
+                ['Expenses report', 'fa-file-invoice', 'super/recordmgmt/expenses-report.php', $money],
+                ['Wallet', 'fa-wallet', 'super/recordmgmt/wallet.php', $owner],
                 ['Employee tracker', 'fa-chart-line', 'super/recordmgmt/tracker.php', $money],
             ]];
         }
@@ -231,6 +237,7 @@ class PosMenu
             ['Website API', 'fa-plug', 'super/api/', $owner, $owner && !self::apiOn() ? 'Premium' : null],
             ['Printer setup', 'fa-print', 'staff/printer/', $staff && $common],
             ['Change PIN', 'fa-key', 'staff/change-pin.php', $staff],
+            ['Backup', 'fa-shield-halved', 'staff/account-backup-list.php', $staff],
         ]];
 
         // Settings: every package, owner side.
@@ -244,6 +251,7 @@ class PosMenu
             ['Website API', 'fa-plug', 'super/api/', $svcMode && $owner, $svcMode && $owner && !self::apiOn() ? 'Premium' : null],
             ['Clean records', 'fa-broom', 'super/recordmgmt/cleanup.php', $rmMode && $owner],
             ['Business hours', 'fa-clock', 'super/recordmgmt/hours.php', $rmMode && $owner],
+            ['Backup', 'fa-shield-halved', 'super/backup-files.php', $common],
         ]];
 
         $replies = self::ticketReplies();
@@ -256,8 +264,8 @@ class PosMenu
         if ($svcMode) { // Home, Operations, Management, Finances, then the shop (if added), Settings, Help
             $rank = array_flip(['home', 'operations', 'management', 'finances', 'shop', 'stock', 'business', 'settings', 'help']);
             usort($g, fn($x, $y) => ($rank[$x[0]] ?? 50) <=> ($rank[$y[0]] ?? 50));
-        } elseif ($rmMode) { // Home, Record Management, My people, Settings, Help
-            $rank = array_flip(['home', 'recordmgmt', 'people', 'settings', 'help']);
+        } elseif ($rmMode) { // Home, Record Management, Finances, My people, Settings, Help
+            $rank = array_flip(['home', 'recordmgmt', 'rmfinance', 'people', 'settings', 'help']);
             usort($g, fn($x, $y) => ($rank[$x[0]] ?? 50) <=> ($rank[$y[0]] ?? 50));
         }
         $out = [];
