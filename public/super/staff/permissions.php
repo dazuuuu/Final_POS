@@ -42,6 +42,7 @@ if (Features::enabled(Features::RECORD_MGMT)) {
     $toggles[] = ['key' => 'rm_operate', 'label' => 'Record Mgmt: operations', 'desc' => 'Record a service an employee performed on the Operations sheet (cashier/supervisor).', 'caps' => [Capabilities::RM_OPERATIONS]];
     $toggles[] = ['key' => 'rm_payout',  'label' => 'Record Mgmt: pay employees', 'desc' => 'Pay employees what they are owed.', 'caps' => [Capabilities::RM_PAYOUT]];
     $toggles[] = ['key' => 'rm_expenses','label' => 'Record Mgmt: expenses', 'desc' => 'Log expenses under a category, with proof.', 'caps' => [Capabilities::RM_EXPENSES]];
+    $toggles[] = ['key' => 'rm_wallet',  'label' => 'Record Mgmt: wallet', 'desc' => 'Manage the Wallet page — give employees/cashiers/admins an advance or loan and record repayments.', 'caps' => [Capabilities::RM_WALLET]];
 }
 // Restaurant + Rooms package.
 if (Features::enabled(Features::RESTAURANT_ROOMS)) {

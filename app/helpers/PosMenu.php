@@ -183,7 +183,7 @@ class PosMenu
                 ['Pay employees', 'fa-hand-holding-dollar', 'super/recordmgmt/payments.php', $owner || $can(Capabilities::RM_PAYOUT)],
                 ['Expenses', 'fa-file-invoice-dollar', 'super/recordmgmt/expenses.php', $owner || $can(Capabilities::RM_EXPENSES)],
                 ['Expenses report', 'fa-file-invoice', 'super/recordmgmt/expenses-report.php', $money],
-                ['Wallet', 'fa-wallet', 'super/recordmgmt/wallet.php', $owner],
+                ['Wallet', 'fa-wallet', 'super/recordmgmt/wallet.php', $owner || $can(Capabilities::RM_WALLET)],
                 ['Employee tracker', 'fa-chart-line', 'super/recordmgmt/tracker.php', $money],
             ]];
         }

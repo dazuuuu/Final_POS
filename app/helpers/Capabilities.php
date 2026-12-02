@@ -36,6 +36,7 @@ class Capabilities
     const RM_OPERATIONS    = 'rm.operations';    // record a service performed on the Operations sheet
     const RM_PAYOUT        = 'rm.payout';        // pay employees what they're owed
     const RM_EXPENSES      = 'rm.expenses';      // record expenses under a category
+    const RM_WALLET        = 'rm.wallet';        // manage the Wallet page: give advances/loans and record repayments
     // Money views. The primary owner always holds these; admins have finances
     // unless the owner switches it off, but start without stock value. Staff never get them.
     const FINANCE_VIEW     = 'finance.view';     // finances, profit, reports, statements, day totals
@@ -60,7 +61,7 @@ class Capabilities
             self::SERVICES_BOOK, self::SERVICES_CASHIER, self::SERVICES_MONEY, self::SERVICES_MANAGE,
             self::SERVICES_PAYOUT, self::ROOMS_MANAGE, self::ROOMS_DESK, self::TABLE_BOOKINGS,
             self::FINANCE_VIEW, self::STOCK_VALUE,
-            self::RM_MANAGE, self::RM_OPERATIONS, self::RM_PAYOUT, self::RM_EXPENSES,
+            self::RM_MANAGE, self::RM_OPERATIONS, self::RM_PAYOUT, self::RM_EXPENSES, self::RM_WALLET,
         ];
     }
 

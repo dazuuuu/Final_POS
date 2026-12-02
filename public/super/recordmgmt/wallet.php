@@ -4,7 +4,8 @@
 // repay one in full or by instalment. A repayment reduces net expenses
 // straight away (see RecordMgmtModel::repayAdvance).
 require_once __DIR__ . '/_common.php';
-rm_require($isOwner);
+$canWallet = $isOwner || TenantContext::can(Capabilities::RM_WALLET);
+rm_require($canWallet);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $act = $_POST['act'] ?? '';

@@ -13,6 +13,15 @@ $t = $RM->trackerTotals($from, $to);
 $rows = $t['rows'];
 $avg = $t['average'];
 
+$accountId = Features::accountId((int) TenantContext::tenantId());
+$sessions = UserSessions::recent($pdo, 40, [$accountId]);
+$reasonLabel = [
+    'logout'   => ['Signed out', 'secondary'],
+    'replaced' => ['Signed in elsewhere', 'warning'],
+    'expired'  => ['Session expired', 'secondary'],
+    'midnight' => ['Auto-closed (new business day)', 'info'],
+];
+
 ob_start();
 ?>
 <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
@@ -51,6 +60,34 @@ ob_start();
       </tr>
     <?php endforeach; ?>
     <?php if (!$rows): ?><tr><td colspan="6" class="text-center text-muted py-3">No employees yet.</td></tr><?php endif; ?>
+    </tbody>
+  </table></div>
+</div></div>
+
+<div class="card border-0 shadow-sm mt-3" style="border-radius:14px;"><div class="card-body p-4">
+  <h2 class="h6 fw-bold mb-1">Login activity</h2>
+  <p class="text-muted small mb-3">When each staff login signed in and out — so you can see it was the system closing the business day, not something suspicious, if they look "logged out."</p>
+  <div class="table-responsive"><table class="table align-middle">
+    <thead><tr><th>Staff</th><th>Signed in</th><th>Signed out</th><th>Status</th><th>Device</th></tr></thead>
+    <tbody>
+    <?php foreach ($sessions as $s):
+        $online = !$s['ended_at'] && strtotime($s['last_seen_at']) >= time() - UserSessions::ONLINE_MINUTES * 60;
+        $reason = $reasonLabel[$s['end_reason'] ?? ''] ?? ['Signed out', 'secondary'];
+    ?>
+      <tr>
+        <td><?php echo rm_h($s['username']); ?></td>
+        <td><?php echo rm_h(date('j M, H:i', strtotime($s['started_at']))); ?></td>
+        <td><?php echo $s['ended_at'] ? rm_h(date('j M, H:i', strtotime($s['ended_at']))) : '—'; ?></td>
+        <td>
+          <?php if ($online): ?><span class="badge bg-success">Online now</span>
+          <?php elseif (!$s['ended_at']): ?><span class="badge bg-secondary">Offline (idle)</span>
+          <?php else: ?><span class="badge bg-<?php echo $reason[1]; ?>"><?php echo rm_h($reason[0]); ?></span>
+          <?php endif; ?>
+        </td>
+        <td class="text-muted small"><?php echo rm_h($s['agent'] ?? '—'); ?></td>
+      </tr>
+    <?php endforeach; ?>
+    <?php if (!$sessions): ?><tr><td colspan="5" class="text-center text-muted py-3">No login activity yet.</td></tr><?php endif; ?>
     </tbody>
   </table></div>
 </div></div>
